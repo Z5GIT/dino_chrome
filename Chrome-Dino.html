@@ -1,0 +1,2008 @@
+<!DOCTYPE html>
+<!--
+  Chrome Dino — an offline, single-file recreation.
+  Sprite sheets and gameplay behavior are derived from Chromium's offline page:
+  components/neterror/resources/dino_game
+  Copyright 2014 The Chromium Authors. All rights reserved.
+  Use of this source code is governed by a BSD-style license available at
+  https://chromium.googlesource.com/chromium/src/+/main/LICENSE
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>Chrome Dino — Offline</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --paper: #ffffff;
+    --ink: #535353;
+    --muted: #6b6b6b;
+    --focus: #1a73e8;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--paper);
+    transition:
+      filter 1.5s cubic-bezier(0.65, 0.05, 0.36, 1),
+      background-color 1.5s cubic-bezier(0.65, 0.05, 0.36, 1);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  html.inverted {
+    background-color: #ffffff;
+    filter: invert(1);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: clamp(18px, 5vw, 48px);
+    background: transparent;
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    overflow-x: hidden;
+  }
+
+  .page {
+    width: 100%;
+    max-width: 600px;
+    min-width: 0;
+    display: flex;
+    justify-content: center;
+  }
+
+  .game-shell {
+    width: 100%;
+    max-width: 600px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 17px;
+  }
+
+  .runner {
+    position: relative;
+    width: 100%;
+    max-width: 600px;
+    min-width: 0;
+    height: 150px;
+    outline: none;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .runner:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 9px;
+    border-radius: 2px;
+  }
+
+  .runner canvas {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: 150px;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .instructions {
+    margin: 0;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: center;
+    white-space: nowrap;
+    opacity: 0.92;
+    transition: color 1.5s cubic-bezier(0.65, 0.05, 0.36, 1);
+  }
+
+  .instructions kbd {
+    font: inherit;
+    letter-spacing: 0.04em;
+    color: inherit;
+    border: 1px solid currentColor;
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    padding: 2px 5px 1px;
+    opacity: 0.8;
+    vertical-align: 1px;
+  }
+
+  .sep,
+  .dot {
+    display: inline-block;
+    margin: 0 0.5em;
+    opacity: 0.45;
+  }
+
+  .touch-only {
+    display: none;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: polygon(0 0, 0 0, 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (pointer: coarse), (hover: none) {
+    .desktop-only {
+      display: none;
+    }
+    .touch-only {
+      display: inline;
+    }
+    .instructions {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+    }
+  }
+
+  @media (max-width: 430px) {
+    .game-shell {
+      gap: 15px;
+    }
+    .instructions {
+      white-space: normal;
+      line-height: 1.9;
+    }
+    .instructions .dot {
+      margin: 0 0.4em;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html,
+    .instructions {
+      transition: none;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <section class="game-shell" aria-label="Chrome Dino game">
+    <div id="runner" class="runner" role="application" tabindex="0"
+         aria-keyshortcuts="Space ArrowUp ArrowDown Enter"
+         aria-label="Dinosaur game. Press Space or the Up Arrow to jump. Press the Down Arrow to duck. Press Enter to restart after a crash."
+         aria-describedby="game-instructions">
+      <canvas id="game" width="600" height="150" aria-hidden="true"></canvas>
+    </div>
+    <p id="game-instructions" class="instructions">
+      <span class="desktop-only">
+        <kbd>Space</kbd><span class="sep">/</span><kbd>↑</kbd> jump
+        <span class="dot">·</span>
+        <kbd>↓</kbd> duck
+        <span class="dot">·</span>
+        <kbd>Enter</kbd> restart
+      </span>
+      <span class="touch-only">
+        Tap jump <span class="dot">·</span> Hold duck
+        <span class="dot">·</span> Tap restart
+      </span>
+    </p>
+  </section>
+</main>
+<span id="game-live" class="sr-only" aria-live="assertive"></span>
+<noscript>This game needs JavaScript enabled.</noscript>
+<script>
+/* ==========================================================================
+   Chrome Dino — constants and shared definitions
+   Sprite sheet and gameplay constants derived from Chromium's offline page:
+   components/neterror/resources/dino_game
+   Copyright 2014 The Chromium Authors. Licensed under BSD-3-Clause.
+   ========================================================================== */
+
+'use strict';
+
+const FPS = 60;
+const MS_PER_FRAME = 1000 / FPS;
+const GAME_HEIGHT = 150;
+const BOTTOM_PAD = 10;
+const GROUND_Y = GAME_HEIGHT - 47 - BOTTOM_PAD; // 93
+const STORAGE_KEY = 'chrome-dino-high-score';
+const SCORE_COEFFICIENT = 0.025;
+
+const CONFIG = Object.freeze({
+  speed: 6,
+  acceleration: 0.001,
+  maxSpeed: 13,
+  gapCoefficient: 0.6,
+  maxGapCoefficient: 1.5,
+  maxObstacleLength: 3,
+  maxObstacleDuplication: 2,
+  clearTime: 3000,
+  gameoverClearTime: 1200,
+  invertDistance: 700,
+  invertFadeDuration: 12000,
+  cloudFrequency: 0.5,
+  maxClouds: 6,
+  bgCloudSpeed: 0.2,
+  mobileSpeedCoefficient: 1.2,
+  desktopWidth: 600,
+  restartLockout: 500
+});
+
+const TREX = Object.freeze({
+  width: 44,
+  height: 47,
+  widthDuck: 59,
+  heightDuck: 25,
+  startX: 50,
+  gravity: 0.6,
+  initialJumpVelocity: -10,
+  dropVelocity: -5,
+  speedDropCoefficient: 3,
+  minJumpHeight: 30,
+  maxJumpHeight: 30,
+  blinkMin: 2400,
+  blinkMax: 7000,
+  blinkDuration: 190
+});
+
+const STATUS = Object.freeze({
+  WAITING: 'WAITING',
+  RUNNING: 'RUNNING',
+  JUMPING: 'JUMPING',
+  DUCKING: 'DUCKING',
+  CRASHED: 'CRASHED'
+});
+
+const ANIM = Object.freeze({
+  WAITING: {frames: [44, 0], ms: 1000 / 3},
+  RUNNING: {frames: [88, 132], ms: 1000 / 12},
+  JUMPING: {frames: [0], ms: 1000 / 60},
+  DUCKING: {frames: [264, 323], ms: 1000 / 8},
+  CRASHED: {frames: [220], ms: 1000 / 60}
+});
+
+const TREX_BOXES = Object.freeze({
+  running: [
+    {x: 22, y: 0, w: 17, h: 16},
+    {x: 1, y: 18, w: 30, h: 9},
+    {x: 10, y: 35, w: 14, h: 8},
+    {x: 1, y: 24, w: 29, h: 5},
+    {x: 5, y: 30, w: 21, h: 4},
+    {x: 9, y: 34, w: 15, h: 4}
+  ],
+  ducking: [
+    {x: 1, y: 18, w: 55, h: 25}
+  ]
+});
+
+const OBSTACLE_TYPES = Object.freeze([
+  {
+    type: 'cactusSmall',
+    width: 17,
+    height: 35,
+    yPos: 105,
+    multipleSpeed: 4,
+    minGap: 120,
+    minSpeed: 0,
+    collisionBoxes: [
+      {x: 0, y: 7, w: 5, h: 27},
+      {x: 4, y: 0, w: 6, h: 34},
+      {x: 10, y: 4, w: 7, h: 14}
+    ]
+  },
+  {
+    type: 'cactusLarge',
+    width: 25,
+    height: 50,
+    yPos: 90,
+    multipleSpeed: 7,
+    minGap: 120,
+    minSpeed: 0,
+    collisionBoxes: [
+      {x: 0, y: 12, w: 7, h: 38},
+      {x: 8, y: 0, w: 7, h: 49},
+      {x: 13, y: 10, w: 10, h: 38}
+    ]
+  },
+  {
+    type: 'pterodactyl',
+    width: 46,
+    height: 40,
+    yPos: [100, 75, 50],
+    yPosMobile: [100, 50],
+    multipleSpeed: 999,
+    minSpeed: 8.5,
+    minGap: 150,
+    speedOffset: 0.8,
+    numFrames: 2,
+    frameRate: 1000 / 6,
+    collisionBoxes: [
+      {x: 15, y: 15, w: 16, h: 5},
+      {x: 18, y: 21, w: 24, h: 6},
+      {x: 2, y: 14, w: 4, h: 3},
+      {x: 6, y: 10, w: 4, h: 7},
+      {x: 10, y: 8, w: 6, h: 9}
+    ]
+  }
+]);
+
+/* Sprite positions inside the two sprite sheets. The 2x sheet is not an
+   exact multiple of the 1x layout, so each scale has its own table. */
+const SPRITE_DEFS = {
+  1: {
+    url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABNEAAABkBAMAAABayruYAAAAJFBMVEUAAADa2tr/////9/e6urpTU1O5ubn39/f///9ZWVlfX1/z8/O/OctmAAAACXRSTlMA//////////ZO3iNwAAALPElEQVR4AezdwY6bShMF4GP6krX9Bqgk9kiI/SzyAAir9lnlFfL6N26OWhXckDae9mClj/L7L1czMMbfbYDMOCgpKSkpwelyRmIEd6mEhTQpDabvu1C7vsf2ALM6cLlctquVtq2YDwC1jrfHEVDV8fagvln7p7XOlUKVi9SKWrncY5GQnN0DhLuZ1HZJa7WZPemU0GCc6hUMBtVue4BZHeD3v1caTn9KIyiPSimIvjw8SqtDVaQlvKrT2e91JEVUsEilOtGTNkkNUglWnFLX1oDrWSwGSOZ8V91CRczFDnBkWVEaKG0WBISZDPOTeeD2MIZK/Sz4YESUkbxdRhlkTXTrJ74d+aQ1bFRPSRvYjUuLmLOKmNjIch3/fQesGygrHW/SyO2WWzWmSyvSHjpVE1WJSWsIqwJk0agmSmsb39gnzbGKSaOXyJTGKmFSA6vvv/Nh3NQaDpyjPWaCp22mt0+ahkj+LlTzU4tu3Ujjrt4nrZoIq20qlT8brW/4k7S5sQGq73ZJO+M5aawjc5pHRmmYLxMozY/64llp8oAeeaQrMWkir5EGnSPLg8aZ6OaIrJ3n8WsX0lptPCy5ldOiYaT5xro0p9cEaa7nAENd99DOrEzIK0btxOrDSKMl0JeyCgugtr2DSWunmDR2Xy7tdF7c7MgmrfmLNDa7LWmOX9pllzbSDac0UBqrpTQOHOboeQBpIWJOjU3Oq8dItu+pNZRWLaWFBg+nnyBt6FhxIMIrVGxfFqGujcuDj/lkf6S0EeYC9E5aGDiUtAMcPUNkMZ8xl/Oj0qqJ0tomSFs2xDfkaWlOr1FpZzwrzU5qP3jn1px/qeroQUGVDyR2q/hs9X5auSI44T5nLheTJkppdnDpiNJCY1ta3wVQcB2lceBrpH3Dj29F2qdKO50vEWunl0qb6RDUcO0ojQOGYFya6++gnVlRGiubIO1CXgtq+IFPTZF2AeJvBBeT+Ffz8TlpvJnhZTleSTo+NwOB4Iq0QbvPl/btJz41Rdpanpemf5EWbmZQVheXZgei0m7Fp0v7+Ts/APteqI6savX/Y22XCa3NJVlH9qrP092DSROfv3qUOXdt/t8z0iyo3rjplgMJ0ugkemPjHCobnKK3PPiFnNOOL61Iq95cGq89rZ9aQ6l1MKNYhLqi9XKZX79if0EokqNrk9FZwtZj0EJks01pamYztFYaSz7qXmmue5U0f+0Zs0FpWqR9rbSpIqwGFWEpG0Fau1/a4Fn1r5rTskv7pV5aJeYwA4hKli4UjFXmh2LhGho8mujW1yNzlFE+R7QdpDWUNgGoOHmxQWnazP090nr/R/UV0sLfe2ryGVfcZB1Zkms+qLRKhGki0iTkC6VNglmaNKC0KTSCNAhnvf3SOnT5pW3pwlgnzWnLqwOY9ghKE2nDzuQ7laUL81KMtHlYDC9TtpNIY+xJsrTl1pmnD6I8OeNE1gAsGzZgpIGz3pa0fkvaFe7qpfX5pH18fPyj0sKX6SRipTHKiHyJtIrS0Fppk4ANwgvSpNmW5hOXdu078Cab5pP23/cZx9oZV6I0qI5RaVC9SVO+dwyd5OlCNXKHQ9QsTF5qy8nY0zRp0a2nUiPO1bY9O6O0RaO10hpsSHPb0oD80vzP3AKqutSVfD+NITS7JAnrQaWRFeulNA35ImmVzLAgbZBmGySnKdIwJEjDkH1Oe4U0+94JnWTqQlUNNARpd5napTob2QYU33qqNEbifUn+3ahbK0Ga25bm/JzGhTKep+VOTmlFWpMiDcOmtKEbtLs9aNZrz9dIY+z5fKYu1MTc5dDVTBKlliBtsfWUyNpXiG2nSpvENHiJqT1B9To/dIDjQFSa0+ugvV5d32f7G/Yi7d2lAVYaQ0zMFeAgB0jwThrglDYzSMMXSIOPZOnGpW1Tm5pK2qelIS2yeptXGOB5aZ0zNaXZAaqLSKPNIm21W6TRCakMpqY0/8QNlmNcWpfj9wheElEbydxFVBpE1qVhSS2FkOyTlrDsPmlGVxfQXPuO0swAh1gupdHm+0uT3F1EoGWXJjiANCLqezuJMYMZIEGWVhoHcvwW3uupSfYurLRtapPc0iBOTXywFtkpTZBJGvp+CCdmvJIEYwZIkKWRlu932I8vrUjL8KlWhuDwhtLSr+3zdxGDZqnxdi2LBlhSEwlF+qv6XGkQaWZyImmNHZ815HojLfETYFguoeG0+gkwx5ZWpO3Krk+14tVCzk+1ej01kVd0EYHmNf15a2NOw1FLTSBM6qtKjajgYNJ4upb3k/r+TWki7SRr0iYRlX9Kmh/su8yfPvqa8MglqiKpXeGBzXYlaQ2khntpLX9AyEuLsOFWU+XYrSdHcDxpbtAuDGT6ROV/SVollNZULdcd32oSHZ7OcevKvKc0WGmZPiX+ZRFVgaikd3lgW1JLWsOs7F6a/3yLBmvSBBAh5/2vKn/ySztyji8NVZAW1m1CaXNQpL2vNOFDWjcSEUldAxQxaSLSTg3WpBHYQ9IERdpqijQmLi09qkXaYY+eKqndeBLXAFU+RA6gTcKqd7yq40hzFlS3MRCX1uHoKdJqfG2c86AGb6Wbf1b7ejcAx4GINA68c8Jvhqd240lbw3p4hra66vSoLrZ+gAyDhqnLXZUzlB0gwXnAWWl2IH+KtPeOc/3vdCCoWxYDJEhfHVz4LTwzkJKSEmetDN1ygARvA47/7OfQud4OJKWkxFJxCQOh5pP3S0lJSUlJSYmq4sipVcdF/Y4pqcfbnwNHgXFRv2FKagWgOG74D97a+h1Tonw8ZgiLjxo6nxQteV1GzmzK8NlxYkyMz/lAydGmEEVJSe7Mc0dJrY8uPyaedO4PN5I96Zsr+yp9c6ppKwKjSIuurYAZk48wy4xJb7COO2jU3CIXKPsqcV8dMnXaEjuiO76DL9xLZV/Va9+T6oP/LSVN3yO3wMXzRLEnY9lXyUk8dOquw8R4vHNG1T3fmCa90LKv0vfV/+2dQW6jQBBFEascwyqpL9RSiZO0ejvL4QZDbmB8g/hy0zXwRUPZ0QiRDfwnJ5aesstTCdNNm7yAEEJaWXE7ztQQEnRFPM6Q04+orftuwLS64XaUacjpR5Q7KyQuRirMBt0QjzLNmSHyr7TNSVuFOJuPYRjGifsw/GFp+yCtqBHlnemH4XOcKdH9Ymm7IKIT8eYNShvB/X1p3cYY2RlNznSXKI20CgQmrk2PkWZ8U1remtrBqDddukJpRNxHvxDDaqj1w7hwn0pLKbl5lfOL0pIrzZkuX6A00sYqDwy5sBpq/edYMZWWsxWTC3VpaWsK6o12G5NgmhPD0uRlaQFmKu05Pp6FL5TW5ZxRydSMqbQ1BXXGulqbDNOcFtKqqMoM7q5FM6Eq7WGlGShNp5lmoBm0B4MQVwYzbW0STENOS1AJUTQKLsuso2ARiBRnprfKvsbCo7zdUVpeLrLiG5O6vDX22pguw5y0NIKurDIJqorSROyXvU+ljVaaUZeWXFfedMmX5kyXLlAaCXNkWpcWA0JAaV/PbWkp/09pzmjypek1SmNp0ZWmMEtpoytNfUU7zTVLY2nK0sjPlKa+NGFp5AdKc58INE4/LI0cWloUe6E0TDjxpT1YGtmLaEFEcD8NJkiA6S2xmRGlZYBmDjENOftWDtFCrEyU9WrUBFajsIqElaajTEOuVFpQZKDx3Qr7Mozwx4eYhpyXsJR2m4wsGbzeNcQ9t2QHLf7pKjD1SPM7IVka2UUruKshMMGEISyNHMe8mh6lMrhuc88RDCyN7Gba9xhvlYlaBJ/CI8fSBg0qt9pIEYvpkdrdRhpLI57dXw66Mh+/K3haAuEJMOQ88FQrsoO/etICpT2ul1QAAAAASUVORK5CYII=',
+    positions: {
+      cactusLarge: {x: 332, y: 2},
+      cactusSmall: {x: 228, y: 2},
+      cloud: {x: 86, y: 2},
+      moon: {x: 484, y: 2},
+      pterodactyl: {x: 134, y: 2},
+      restart: {x: 2, y: 68},
+      star: {x: 645, y: 2},
+      textSprite: {x: 655, y: 2},
+      tRex: {x: 848, y: 2}
+    }
+  },
+  2: {
+    url: 'data:image/png;base64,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',
+    positions: {
+      cactusLarge: {x: 652, y: 2},
+      cactusSmall: {x: 446, y: 2},
+      cloud: {x: 166, y: 2},
+      moon: {x: 954, y: 2},
+      pterodactyl: {x: 260, y: 2},
+      restart: {x: 2, y: 130},
+      star: {x: 1276, y: 2},
+      textSprite: {x: 1294, y: 2},
+      tRex: {x: 1678, y: 2}
+    }
+  }
+};
+
+const NIGHT_PHASES = [140, 120, 100, 60, 40, 20, 0];
+
+const randInt = (min, max) =>
+  Math.floor(Math.random() * (max - min + 1)) + min;
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function readHighScore() {
+  try {
+    const value = Number.parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  } catch (err) {
+    return 0;
+  }
+}
+
+function writeHighScore(value) {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(Math.floor(value)));
+  } catch (err) {
+    /* Storage can be unavailable in private windows; keep the in-memory value. */
+  }
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Sprite sheet failed to decode'));
+    image.src = src;
+  });
+}
+
+function loadSpriteSheets() {
+  return Promise.all([
+    loadImage(SPRITE_DEFS[1].url),
+    loadImage(SPRITE_DEFS[2].url)
+  ]).then(([one, two]) => ({1: one, 2: two}));
+}
+
+function isCoarsePointer() {
+  return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+    (navigator.maxTouchPoints || 0) > 0;
+}
+
+function announce(message) {
+  const live = document.getElementById('game-live');
+  if (!live) return;
+  live.textContent = '';
+  window.setTimeout(() => {
+    live.textContent = message;
+  }, 40);
+}
+
+function boxCompare(a, b) {
+  return a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y;
+}
+
+function adjustedBox(box, outer) {
+  return {
+    x: box.x + outer.x,
+    y: box.y + outer.y,
+    w: box.w,
+    h: box.h
+  };
+}
+
+/* ==========================================================================
+   T-Rex
+   ========================================================================== */
+
+'use strict';
+
+class Trex {
+  constructor(game) {
+    this.game = game;
+    this.xPos = TREX.startX;
+    this.yPos = GROUND_Y;
+    this.jumping = false;
+    this.ducking = false;
+    this.speedDrop = false;
+    this.jumpVelocity = 0;
+    this.jumpCount = 0;
+    this.reachedMinHeight = false;
+    this.timer = 0;
+    this.currentFrame = 0;
+    this.frames = ANIM.WAITING.frames;
+    this.msPerFrame = ANIM.WAITING.ms;
+    this.status = STATUS.WAITING;
+    this.blinking = false;
+    this.blinkClock = randInt(TREX.blinkMin, TREX.blinkMax);
+
+    this.setStatus(STATUS.WAITING);
+  }
+
+  setStatus(status) {
+    this.status = status;
+    this.currentFrame = 0;
+    this.timer = 0;
+    this.frames = ANIM[status].frames;
+    this.msPerFrame = ANIM[status].ms;
+    if (status === STATUS.WAITING) {
+      this.blinking = false;
+      this.blinkClock = randInt(TREX.blinkMin, TREX.blinkMax);
+    }
+  }
+
+  updateIdle(deltaTime) {
+    this.blinkClock -= deltaTime;
+    if (this.blinkClock <= 0) {
+      if (this.blinking) {
+        this.blinking = false;
+        this.blinkClock = randInt(TREX.blinkMin, TREX.blinkMax);
+      } else {
+        this.blinking = true;
+        this.blinkClock = TREX.blinkDuration;
+      }
+    }
+  }
+
+  update(deltaTime) {
+    this.timer += deltaTime;
+    if (this.status !== STATUS.WAITING &&
+        this.timer >= this.msPerFrame && this.frames.length > 1) {
+      this.currentFrame = (this.currentFrame + 1) % this.frames.length;
+      this.timer = 0;
+    }
+  }
+
+  startJump(speed) {
+    if (this.jumping || this.ducking) return;
+    this.setStatus(STATUS.JUMPING);
+    this.jumpVelocity = TREX.initialJumpVelocity - (speed / 10);
+    this.jumping = true;
+    this.reachedMinHeight = false;
+    this.speedDrop = false;
+  }
+
+  endJump() {
+    if (this.reachedMinHeight && this.jumpVelocity < TREX.dropVelocity) {
+      this.jumpVelocity = TREX.dropVelocity;
+    }
+  }
+
+  updateJump(deltaTime) {
+    if (!this.jumping) return;
+    const framesElapsed = deltaTime / MS_PER_FRAME;
+    const dropZone = GROUND_Y - TREX.minJumpHeight;
+    const wasSpeedDrop = this.speedDrop;
+
+    if (this.speedDrop) {
+      this.yPos += Math.round(
+          this.jumpVelocity * TREX.speedDropCoefficient * framesElapsed);
+    } else {
+      this.yPos += Math.round(this.jumpVelocity * framesElapsed);
+    }
+    this.jumpVelocity += TREX.gravity * framesElapsed;
+
+    if (this.yPos < dropZone || this.speedDrop) {
+      this.reachedMinHeight = true;
+    }
+
+    // Matches the source's absolute max-height guard.
+    if (this.yPos < TREX.maxJumpHeight || this.speedDrop) {
+      this.endJump();
+    }
+
+    if (this.yPos >= GROUND_Y) {
+      this.land(wasSpeedDrop && this.game.isDuckHeld());
+    }
+  }
+
+  land(resumeDuck) {
+    this.xPos = TREX.startX;
+    this.yPos = GROUND_Y;
+    this.jumpVelocity = 0;
+    this.jumping = false;
+    this.speedDrop = false;
+    this.jumpCount++;
+    if (resumeDuck) {
+      this.ducking = true;
+      this.setStatus(STATUS.DUCKING);
+    } else {
+      this.ducking = false;
+      this.setStatus(STATUS.RUNNING);
+    }
+  }
+
+  setSpeedDrop() {
+    this.speedDrop = true;
+    this.jumpVelocity = 1;
+  }
+
+  setDuck(ducking) {
+    if (ducking) {
+      if (this.ducking || this.jumping) return;
+      this.ducking = true;
+      this.setStatus(STATUS.DUCKING);
+    } else {
+      if (!this.ducking) return;
+      this.ducking = false;
+      this.setStatus(STATUS.RUNNING);
+    }
+  }
+
+  reset() {
+    this.xPos = TREX.startX;
+    this.yPos = GROUND_Y;
+    this.jumpVelocity = 0;
+    this.jumping = false;
+    this.ducking = false;
+    this.speedDrop = false;
+    this.reachedMinHeight = false;
+    this.jumpCount = 0;
+    this.setStatus(STATUS.RUNNING);
+  }
+
+  crash() {
+    if (this.ducking) {
+      this.xPos += 1;
+    }
+    this.ducking = false;
+    this.jumping = false;
+    this.speedDrop = false;
+    this.jumpVelocity = 0;
+    this.setStatus(STATUS.CRASHED);
+  }
+
+  getCollisionBoxes() {
+    return this.ducking ? TREX_BOXES.ducking : TREX_BOXES.running;
+  }
+
+  draw() {
+    const game = this.game;
+    const scale = game.scale;
+    const pos = game.spritePositions.tRex;
+
+    let frame;
+    if (this.status === STATUS.WAITING) {
+      frame = this.blinking ? 44 : 0;
+    } else {
+      frame = this.frames[this.currentFrame] || 0;
+    }
+
+    const duckFrame = this.ducking && this.status !== STATUS.CRASHED;
+    const sourceWidth = duckFrame ? TREX.widthDuck : TREX.width;
+    const sourceHeight = TREX.height;
+
+    game.sprite(
+        pos.x + frame * scale,
+        pos.y,
+        sourceWidth * scale,
+        sourceHeight * scale,
+        Math.round(this.xPos),
+        Math.round(this.yPos),
+        sourceWidth,
+        TREX.height);
+  }
+}
+
+/* ==========================================================================
+   Ground line, clouds, moon and stars
+   ========================================================================== */
+
+'use strict';
+
+class HorizonLine {
+  constructor(game) {
+    this.game = game;
+    this.width = 600;
+    this.height = 12;
+    this.yPos = 127;
+    this.sourceY = 52 * game.scale;
+    this.sourceX = [2 * game.scale, 602 * game.scale];
+    this.xPos = [0, this.width];
+    this.bumpThreshold = 0.3;
+  }
+
+  randomType() {
+    return Math.random() > this.bumpThreshold ? this.width : 0;
+  }
+
+  update(deltaTime, speed) {
+    const increment = Math.floor(speed * (FPS / 1000) * deltaTime);
+    this.updateTile(this.xPos[0] <= 0 ? 0 : 1, increment);
+  }
+
+  updateTile(index, increment) {
+    const other = index === 0 ? 1 : 0;
+    this.xPos[index] -= increment;
+    this.xPos[other] = this.xPos[index] + this.width;
+
+    if (this.xPos[index] <= -this.width) {
+      this.xPos[index] += this.width * 2;
+      this.xPos[other] = this.xPos[index] - this.width;
+      this.sourceX[index] = this.randomType() + 2 * this.game.scale;
+    }
+  }
+
+  draw() {
+    const game = this.game;
+    for (let i = 0; i < 2; i++) {
+      game.sprite(
+          this.sourceX[i], this.sourceY,
+          this.width * game.scale, this.height * game.scale,
+          this.xPos[i], this.yPos, this.width, this.height);
+    }
+  }
+
+  reset() {
+    this.xPos[0] = 0;
+    this.xPos[1] = this.width;
+  }
+}
+
+class Cloud {
+  constructor(game) {
+    this.game = game;
+    this.xPos = game.width;
+    this.yPos = randInt(30, 71);
+    this.gap = randInt(100, 400);
+    this.remove = false;
+  }
+
+  update(deltaTime, speed) {
+    if (this.remove) return;
+    const increment = Math.ceil(CONFIG.bgCloudSpeed / 1000 * deltaTime * speed);
+    this.xPos -= increment;
+    if (!this.isVisible()) this.remove = true;
+  }
+
+  isVisible() {
+    return this.xPos + 46 > 0;
+  }
+
+  draw() {
+    const game = this.game;
+    const pos = game.spritePositions.cloud;
+    game.sprite(
+        pos.x, pos.y, 46 * game.scale, 14 * game.scale,
+        this.xPos, this.yPos, 46, 14);
+  }
+}
+
+class NightMode {
+  constructor(game) {
+    this.game = game;
+    // Chromium passes the canvas height here, which confines the moon and
+    // stars to the left portion of the scene.
+    this.containerWidth = GAME_HEIGHT;
+    this.xPos = 0;
+    this.yPos = 30;
+    this.phase = 0;
+    this.opacity = 0;
+    this.active = false;
+    this.drawStars = false;
+    this.stars = [];
+    this.placeStars();
+  }
+
+  start() {
+    this.phase = (this.phase + 1) % NIGHT_PHASES.length;
+    this.active = true;
+  }
+
+  stop() {
+    this.active = false;
+  }
+
+  update() {
+    if (this.active && this.opacity < 1) {
+      this.opacity = Math.min(1, this.opacity + 0.035);
+    } else if (!this.active && this.opacity > 0) {
+      this.opacity = Math.max(0, this.opacity - 0.035);
+    }
+
+    if (this.opacity > 0) {
+      this.xPos = this.updateXpos(this.xPos, 0.25);
+      if (this.drawStars) {
+        for (const star of this.stars) {
+          star.x = this.updateXpos(star.x, 0.3);
+        }
+      }
+      this.drawStars = true;
+    } else {
+      this.opacity = 0;
+      if (this.drawStars) {
+        this.drawStars = false;
+        this.placeStars();
+      }
+    }
+  }
+
+  updateXpos(current, speed) {
+    if (current < -20) {
+      return this.containerWidth;
+    }
+    return current - speed;
+  }
+
+  placeStars() {
+    const segmentSize = Math.round(this.containerWidth / 2);
+    this.stars = [];
+    for (let i = 0; i < 2; i++) {
+      this.stars.push({
+        x: randInt(segmentSize * i, segmentSize * (i + 1)),
+        y: randInt(0, 70)
+      });
+    }
+  }
+
+  draw() {
+    if (this.opacity <= 0) return;
+    const game = this.game;
+    const scale = game.scale;
+    const ctx = game.ctx;
+    const moonPos = game.spritePositions.moon;
+    const starPos = game.spritePositions.star;
+
+    ctx.save();
+    ctx.globalAlpha = this.opacity;
+
+    if (this.drawStars) {
+      for (let i = 0; i < this.stars.length; i++) {
+        const star = this.stars[i];
+        game.sprite(
+            starPos.x, starPos.y + 9 * scale * i,
+            9 * scale, 9 * scale,
+            Math.round(star.x), star.y, 9, 9);
+      }
+    }
+
+    const phaseOffset = NIGHT_PHASES[this.phase];
+    const moonWidth = this.phase === 3 ? 40 : 20;
+    game.sprite(
+        moonPos.x + phaseOffset * scale, moonPos.y,
+        moonWidth * scale, 40 * scale,
+        Math.round(this.xPos), this.yPos, moonWidth, 40);
+
+    ctx.restore();
+  }
+
+  reset() {
+    this.active = false;
+    this.phase = 0;
+    this.opacity = 0;
+    this.xPos = 0;
+    this.drawStars = false;
+    this.placeStars();
+  }
+}
+
+/* ==========================================================================
+   Cacti, pterodactyls and the horizon
+   ========================================================================== */
+
+'use strict';
+
+class Obstacle {
+  constructor(game, type, speed) {
+    this.game = game;
+    this.typeConfig = type;
+    this.spritePos = game.spritePositions[type.type];
+    this.size = randInt(1, CONFIG.maxObstacleLength);
+
+    if (this.size > 1 && type.multipleSpeed > speed) {
+      this.size = 1;
+    }
+
+    this.width = type.width * this.size;
+    this.xPos = game.width + type.width;
+    this.remove = false;
+    this.followingObstacleCreated = false;
+    this.currentFrame = 0;
+    this.timer = 0;
+
+    if (Array.isArray(type.yPos)) {
+      const positions = game.isMobile && type.yPosMobile ? type.yPosMobile : type.yPos;
+      this.yPos = positions[randInt(0, positions.length - 1)];
+    } else {
+      this.yPos = type.yPos;
+    }
+
+    this.collisionBoxes = type.collisionBoxes.map(
+        (box) => ({x: box.x, y: box.y, w: box.w, h: box.h}));
+
+    if (this.size > 1) {
+      this.collisionBoxes[1].w = this.width -
+          this.collisionBoxes[0].w - this.collisionBoxes[2].w;
+      this.collisionBoxes[2].x = this.width - this.collisionBoxes[2].w;
+    }
+
+    this.speedOffset = 0;
+    if (type.speedOffset) {
+      this.speedOffset = Math.random() > 0.5 ? type.speedOffset : -type.speedOffset;
+    }
+
+    this.gap = this.getGap(speed);
+  }
+
+  getGap(speed) {
+    const minGap = Math.round(
+        this.width * speed + this.typeConfig.minGap * CONFIG.gapCoefficient);
+    const maxGap = Math.round(minGap * CONFIG.maxGapCoefficient);
+    return randInt(minGap, maxGap);
+  }
+
+  update(deltaTime, speed) {
+    if (this.remove) return;
+    const actualSpeed = speed + this.speedOffset;
+    this.xPos -= Math.floor((actualSpeed * FPS / 1000) * deltaTime);
+
+    if (this.typeConfig.numFrames) {
+      this.timer += deltaTime;
+      if (this.timer >= this.typeConfig.frameRate) {
+        this.currentFrame =
+            (this.currentFrame + 1) % this.typeConfig.numFrames;
+        this.timer = 0;
+      }
+    }
+
+    if (!this.isVisible()) this.remove = true;
+  }
+
+  isVisible() {
+    return this.xPos + this.width > 0;
+  }
+
+  draw() {
+    const game = this.game;
+    const scale = game.scale;
+    const type = this.typeConfig;
+    const pos = this.spritePos;
+
+    const sourceWidth = type.width * scale;
+    let sourceX = (sourceWidth * this.size) * (0.5 * (this.size - 1)) + pos.x;
+
+    if (this.currentFrame > 0) {
+      sourceX += sourceWidth * this.currentFrame;
+    }
+
+    game.sprite(
+        sourceX, pos.y, sourceWidth * this.size, type.height * scale,
+        Math.round(this.xPos), this.yPos, type.width * this.size, type.height);
+  }
+}
+
+class Horizon {
+  constructor(game) {
+    this.game = game;
+    this.obstacles = [];
+    this.clouds = [];
+    this.horizonLines = [new HorizonLine(game)];
+    this.nightMode = new NightMode(game);
+    this.obstacleHistory = [];
+    this.cloudFrequency = CONFIG.cloudFrequency;
+    this.cloudSpeed = CONFIG.bgCloudSpeed;
+
+    // Seed a couple of clouds so the opening scene has depth. They continue
+    // drifting at Chrome's background-cloud speed once a run starts.
+    this.addCloud();
+    this.clouds[0].xPos = Math.round(game.width * 0.62);
+    this.clouds[0].yPos = 46;
+    this.clouds[0].gap = randInt(120, 260);
+
+    this.addCloud();
+    const second = this.clouds[this.clouds.length - 1];
+    second.xPos = Math.round(game.width * 0.90);
+    second.yPos = 68;
+    second.gap = randInt(120, 260);
+  }
+
+  update(deltaTime, speed, updateObstacles) {
+    for (const line of this.horizonLines) {
+      line.update(deltaTime, speed);
+    }
+
+    this.nightMode.update();
+    this.updateClouds(deltaTime, speed);
+
+    if (updateObstacles) {
+      this.updateObstacles(deltaTime, speed);
+    }
+  }
+
+  updateIdle(deltaTime) {
+    this.nightMode.update();
+    this.updateClouds(deltaTime, CONFIG.speed);
+  }
+
+  updateClouds(deltaTime, speed) {
+    if (this.clouds.length === 0) {
+      this.addCloud();
+    }
+
+    for (const cloud of this.clouds) {
+      cloud.update(deltaTime, speed);
+    }
+    this.clouds = this.clouds.filter((cloud) => !cloud.remove);
+
+    if (this.clouds.length === 0) {
+      this.addCloud();
+      return;
+    }
+
+    const last = this.clouds[this.clouds.length - 1];
+    if (this.clouds.length < CONFIG.maxClouds &&
+        (this.game.width - last.xPos) > last.gap &&
+        Math.random() < this.cloudFrequency) {
+      this.addCloud();
+    }
+  }
+
+  addCloud() {
+    this.clouds.push(new Cloud(this.game));
+  }
+
+  updateObstacles(deltaTime, speed) {
+    for (const obstacle of this.obstacles) {
+      obstacle.update(deltaTime, speed);
+    }
+    this.obstacles = this.obstacles.filter((obstacle) => !obstacle.remove);
+
+    if (this.obstacles.length === 0) {
+      this.addNewObstacle(speed);
+      return;
+    }
+
+    const last = this.obstacles[this.obstacles.length - 1];
+    if (!last.followingObstacleCreated &&
+        last.isVisible() &&
+        (last.xPos + last.width + last.gap) < this.game.width) {
+      this.addNewObstacle(speed);
+      last.followingObstacleCreated = true;
+    }
+  }
+
+  isDuplicate(type) {
+    return this.obstacleHistory.length >= CONFIG.maxObstacleDuplication &&
+        this.obstacleHistory.slice(0, CONFIG.maxObstacleDuplication)
+            .every((entry) => entry === type);
+  }
+
+  addNewObstacle(speed) {
+    let candidates = OBSTACLE_TYPES.filter(
+        (type) => speed >= type.minSpeed && !this.isDuplicate(type.type));
+
+    if (candidates.length === 0) {
+      candidates = OBSTACLE_TYPES.filter((type) => speed >= type.minSpeed);
+    }
+    if (candidates.length === 0) {
+      candidates = [OBSTACLE_TYPES[0]];
+    }
+
+    const type = candidates[randInt(0, candidates.length - 1)];
+    const obstacle = new Obstacle(this.game, type, speed);
+    this.obstacles.push(obstacle);
+
+    this.obstacleHistory.unshift(type.type);
+    if (this.obstacleHistory.length > CONFIG.maxObstacleDuplication) {
+      this.obstacleHistory.length = CONFIG.maxObstacleDuplication;
+    }
+  }
+
+  reset() {
+    this.obstacles = [];
+    this.obstacleHistory = [];
+    for (const line of this.horizonLines) {
+      line.reset();
+    }
+    this.nightMode.reset();
+  }
+
+  draw() {
+    for (const line of this.horizonLines) {
+      line.draw();
+    }
+    this.nightMode.draw();
+    for (const cloud of this.clouds) {
+      cloud.draw();
+    }
+    for (const obstacle of this.obstacles) {
+      obstacle.draw();
+    }
+  }
+}
+
+/* ==========================================================================
+   Distance meter and game-over panel
+   ========================================================================== */
+
+'use strict';
+
+class DistanceMeter {
+  constructor(game) {
+    this.game = game;
+    this.x = 0;
+    this.y = 5;
+    this.maxScoreUnits = 5;
+    this.maxScore = 99999;
+    this.digits = '00000';
+    this.highScore = game.highScore || 0;
+    this.paint = true;
+    this.achievement = false;
+    this.flashTimer = 0;
+    this.flashIterations = 0;
+
+    const highDigits = String(Math.floor(this.highScore)).length;
+    if (highDigits > this.maxScoreUnits) {
+      this.maxScoreUnits = Math.min(6, highDigits);
+      this.maxScore = Number('9'.repeat(this.maxScoreUnits));
+    }
+    this.calcXpos(game.width);
+    this.digits = '0'.repeat(this.maxScoreUnits);
+  }
+
+  calcXpos(canvasWidth) {
+    this.x = canvasWidth - 11 * (this.maxScoreUnits + 1);
+  }
+
+  getActualDistance(distance) {
+    return distance ? Math.round(distance * SCORE_COEFFICIENT) : 0;
+  }
+
+  setHighScore(value) {
+    this.highScore = Math.max(0, Math.floor(value || 0));
+  }
+
+  update(deltaTime, distance) {
+    let playSound = false;
+    this.paint = true;
+
+    if (!this.achievement) {
+      distance = this.getActualDistance(distance);
+
+      if (distance > this.maxScore && this.maxScoreUnits === 5) {
+        this.maxScoreUnits++;
+        this.maxScore = Number(this.maxScore + '9');
+        this.calcXpos(this.game.width);
+      }
+
+      if (distance > 0) {
+        if (distance % 100 === 0) {
+          this.achievement = true;
+          this.flashTimer = 0;
+          playSound = true;
+        }
+        this.digits =
+            String(distance).padStart(this.maxScoreUnits, '0')
+                .slice(-this.maxScoreUnits);
+      } else {
+        this.digits = '0'.repeat(this.maxScoreUnits);
+      }
+    } else if (this.flashIterations <= 3) {
+      this.flashTimer += deltaTime;
+      if (this.flashTimer < 250) {
+        this.paint = false;
+      } else if (this.flashTimer > 500) {
+        this.flashTimer = 0;
+        this.flashIterations++;
+      }
+    } else {
+      this.achievement = false;
+      this.flashIterations = 0;
+      this.flashTimer = 0;
+      this.paint = true;
+    }
+
+    return playSound;
+  }
+
+  draw() {
+    if (this.paint) {
+      for (let i = this.digits.length - 1; i >= 0; i--) {
+        this.drawGlyph(i, Number(this.digits[i]), this.x);
+      }
+    }
+    this.drawHighScore();
+  }
+
+  drawGlyph(digitPos, value, baseX) {
+    const game = this.game;
+    const scale = game.scale;
+    const pos = game.spritePositions.textSprite;
+    game.sprite(
+        pos.x + 10 * value * scale, pos.y,
+        10 * scale, 13 * scale,
+        baseX + digitPos * 11, this.y, 10, 13);
+  }
+
+  drawHighScore() {
+    const units = this.maxScoreUnits;
+    const value = String(Math.floor(this.highScore));
+    const padded = value.length >= units ? value.slice(-units) :
+      value.padStart(units, '0');
+    const glyphs = ('HI ' + padded).split('');
+    const baseX = this.x - units * 2 * 10;
+    const ctx = this.game.ctx;
+
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    for (let i = 0; i < glyphs.length; i++) {
+      const char = glyphs[i];
+      let index;
+      if (char >= '0' && char <= '9') {
+        index = Number(char);
+      } else if (char === 'H') {
+        index = 10;
+      } else if (char === 'I') {
+        index = 11;
+      } else {
+        continue;
+      }
+      this.drawGlyph(i, index, baseX);
+    }
+    ctx.restore();
+  }
+
+  reset() {
+    this.digits = '0'.repeat(this.maxScoreUnits);
+    this.paint = true;
+    this.achievement = false;
+    this.flashTimer = 0;
+    this.flashIterations = 0;
+  }
+}
+
+class GameOverPanel {
+  constructor(game) {
+    this.game = game;
+    this.frames = [0, 36, 72, 108, 144, 180, 216, 252];
+    this.msPerFrame = 875 / 8;
+    this.currentFrame = 0;
+    this.animTimer = 0;
+    this.lastTime = 0;
+    this.active = false;
+    this.textX = 0;
+    this.textY = 13;
+    this.textWidth = 191;
+    this.textHeight = 11;
+    this.restartWidth = 36;
+    this.restartHeight = 32;
+  }
+
+  start() {
+    this.active = true;
+    this.currentFrame = 0;
+    this.animTimer = 0;
+    this.lastTime = 0;
+  }
+
+  update(now) {
+    if (!this.active) return;
+    if (!this.lastTime) this.lastTime = now;
+    const delta = Math.min(100, now - this.lastTime);
+    this.lastTime = now;
+    this.animTimer += delta;
+
+    if (this.currentFrame === 0) {
+      if (this.animTimer > 875) {
+        this.animTimer = 0;
+        this.currentFrame = 1;
+      }
+      return;
+    }
+
+    while (this.animTimer >= this.msPerFrame) {
+      this.animTimer -= this.msPerFrame;
+      this.currentFrame++;
+      if (this.currentFrame >= this.frames.length) {
+        this.currentFrame = 0;
+        this.animTimer = 0;
+        break;
+      }
+    }
+  }
+
+  draw() {
+    if (!this.active) return;
+    this.drawText();
+    this.drawRestartButton();
+  }
+
+  drawText() {
+    const game = this.game;
+    const scale = game.scale;
+    const pos = game.spritePositions.textSprite;
+    const targetX = Math.round(game.width / 2 - this.textWidth / 2);
+    const targetY = Math.round((GAME_HEIGHT - 25) / 3);
+    game.sprite(
+        pos.x + this.textX * scale,
+        pos.y + this.textY * scale,
+        this.textWidth * scale,
+        this.textHeight * scale,
+        targetX, targetY, this.textWidth, this.textHeight);
+  }
+
+  drawRestartButton() {
+    const game = this.game;
+    const scale = game.scale;
+    const pos = game.spritePositions.restart;
+    const frame = this.frames[this.currentFrame] || 0;
+    const targetX = game.width / 2 - this.restartHeight / 2;
+    const targetY = GAME_HEIGHT / 2;
+    game.sprite(
+        pos.x + frame * scale, pos.y,
+        this.restartWidth * scale, this.restartHeight * scale,
+        targetX, targetY, this.restartWidth, this.restartHeight);
+  }
+
+  reset() {
+    this.active = false;
+    this.currentFrame = 0;
+    this.animTimer = 0;
+    this.lastTime = 0;
+  }
+}
+
+/* ==========================================================================
+   Game: viewport scaling, fixed-step loop, input, collisions, score, night
+   ========================================================================== */
+
+'use strict';
+
+class Game {
+  constructor(spriteSheets) {
+    this.spriteSheets = spriteSheets;
+    this.canvas = document.getElementById('game');
+    this.ctx = this.canvas.getContext('2d');
+    this.runner = document.getElementById('runner');
+
+    this.dpr = Math.max(1, Math.floor(window.devicePixelRatio || 1));
+    this.scale = this.dpr > 1 ? 2 : 1;
+    this.spritePositions = SPRITE_DEFS[this.scale].positions;
+    this.width = CONFIG.desktopWidth;
+    this.height = GAME_HEIGHT;
+    this.isMobile = isCoarsePointer();
+
+    this.highScore = readHighScore();
+    this.started = false;
+    this.playing = false;
+    this.crashed = false;
+
+    this.distanceRan = 0;
+    this.runningTime = 0;
+    this.currentSpeed = CONFIG.speed;
+    this.accumulator = 0;
+    this.lastFrameTime = 0;
+    this.rafId = 0;
+    this.runningLoop = false;
+
+    this.crashTime = 0;
+    this.night = false;
+    this.invertTimer = 0;
+
+    this.keyDuck = false;
+    this.pointerDuck = false;
+    this.pointerActive = false;
+    this.pointerJumpedOnDown = false;
+    this.mouseDown = false;
+    this.holdTimer = 0;
+
+    this.frame = this.frame.bind(this);
+    this.onKeyDown = this.onKeyDown.bind(this);
+    this.onKeyUp = this.onKeyUp.bind(this);
+    this.onPointerDown = this.onPointerDown.bind(this);
+    this.onPointerUp = this.onPointerUp.bind(this);
+    this.onPointerCancel = this.onPointerCancel.bind(this);
+    this.onVisibilityChange = this.onVisibilityChange.bind(this);
+    this.onResize = this.onResize.bind(this);
+  }
+
+  init() {
+    this.resize();
+
+    this.tRex = new Trex(this);
+    this.horizon = new Horizon(this);
+    this.distanceMeter = new DistanceMeter(this);
+    this.gameOverPanel = new GameOverPanel(this);
+    this.distanceMeter.calcXpos(this.width);
+
+    this.bindEvents();
+    this.render();
+    this.startLoop();
+  }
+
+  bindEvents() {
+    document.addEventListener('keydown', this.onKeyDown, {passive: false});
+    document.addEventListener('keyup', this.onKeyUp, {passive: false});
+    this.runner.addEventListener('pointerdown', this.onPointerDown, {passive: false});
+    this.runner.addEventListener('pointerup', this.onPointerUp, {passive: false});
+    this.runner.addEventListener('pointercancel', this.onPointerCancel, {passive: false});
+    this.runner.addEventListener('contextmenu', (event) => event.preventDefault());
+    this.runner.addEventListener('dragstart', (event) => event.preventDefault());
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+    if ('ResizeObserver' in window) {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.runner);
+    } else {
+      window.addEventListener('resize', this.onResize);
+    }
+  }
+
+  onResize() {
+    this.resize();
+  }
+
+  resize() {
+    const rect = this.runner.getBoundingClientRect();
+    let cssWidth = Math.floor(rect.width);
+    if (!cssWidth) {
+      cssWidth = Math.min(
+          CONFIG.desktopWidth,
+          Math.max(44, window.innerWidth - 48));
+    }
+    cssWidth = clamp(cssWidth, 44, CONFIG.desktopWidth);
+
+    const nextDpr = Math.max(1, Math.floor(window.devicePixelRatio || 1));
+    if (cssWidth === this.width && nextDpr === this.dpr &&
+        this.canvas.width > 0) {
+      return;
+    }
+
+    this.width = cssWidth;
+    this.dpr = nextDpr;
+    const nextScale = this.dpr > 1 ? 2 : 1;
+    if (nextScale !== this.scale) {
+      this.scale = nextScale;
+      this.spritePositions = SPRITE_DEFS[this.scale].positions;
+      if (this.horizon) {
+        for (const line of this.horizon.horizonLines) {
+          line.sourceY = 52 * this.scale;
+          line.sourceX = line.sourceX.map(
+              (x) => x >= 300 * (this.scale === 2 ? 1 : 2) ?
+                602 * this.scale : 2 * this.scale);
+        }
+        for (const obstacle of this.horizon.obstacles) {
+          obstacle.spritePos =
+              this.spritePositions[obstacle.typeConfig.type];
+        }
+      }
+    }
+
+    this.canvas.width = this.width * this.dpr;
+    this.canvas.height = this.height * this.dpr;
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
+
+    if (!this.started) {
+      this.currentSpeed = this.speedForWidth(CONFIG.speed);
+    }
+    if (this.distanceMeter) {
+      this.distanceMeter.calcXpos(this.width);
+    }
+    if (this.started) {
+      this.render();
+    }
+  }
+
+  speedForWidth(speed) {
+    if (this.width < CONFIG.desktopWidth) {
+      const mobileSpeed =
+          speed * this.width / CONFIG.desktopWidth * CONFIG.mobileSpeedCoefficient;
+      return Math.min(speed, mobileSpeed);
+    }
+    return speed;
+  }
+
+  startLoop() {
+    if (this.runningLoop) return;
+    this.runningLoop = true;
+    this.lastFrameTime = performance.now();
+    this.accumulator = 0;
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  stopLoop() {
+    this.runningLoop = false;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  frame(now) {
+    if (!this.runningLoop) return;
+    let delta = now - this.lastFrameTime;
+    if (!Number.isFinite(delta) || delta < 0) delta = 0;
+    delta = Math.min(delta, 100);
+    this.lastFrameTime = now;
+
+    if (this.crashed) {
+      this.gameOverPanel.update(now);
+    } else {
+      this.accumulator += delta;
+      let steps = 0;
+      while (this.accumulator >= MS_PER_FRAME && steps < 8) {
+        this.accumulator -= MS_PER_FRAME;
+        this.step(MS_PER_FRAME);
+        steps++;
+        if (this.crashed) break;
+      }
+      if (this.accumulator > MS_PER_FRAME * 8) {
+        this.accumulator = 0;
+      }
+    }
+
+    this.render();
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  step(deltaTime) {
+    if (this.crashed) return;
+
+    if (!this.started) {
+      this.tRex.updateIdle(deltaTime);
+      this.horizon.updateIdle(deltaTime);
+      return;
+    }
+
+    if (this.tRex.jumping) {
+      this.tRex.updateJump(deltaTime);
+    }
+
+    this.runningTime += deltaTime;
+    const hasObstacles = this.runningTime > CONFIG.clearTime;
+
+    this.horizon.update(
+        deltaTime, this.currentSpeed, hasObstacles);
+
+    const firstObstacle = this.horizon.obstacles[0];
+    const collision = hasObstacles && firstObstacle &&
+      this.checkForCollision(firstObstacle);
+
+    if (collision) {
+      this.gameOver();
+      return;
+    }
+
+    this.distanceRan += this.currentSpeed * deltaTime / MS_PER_FRAME;
+    if (this.currentSpeed < CONFIG.maxSpeed) {
+      this.currentSpeed += CONFIG.acceleration;
+    }
+
+    this.distanceMeter.update(deltaTime, Math.ceil(this.distanceRan));
+    this.updateNight(deltaTime);
+    this.tRex.update(deltaTime);
+  }
+
+  render() {
+    if (!this.tRex) return;
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
+
+    this.horizon.draw();
+    this.tRex.draw();
+
+    if (this.started) {
+      this.distanceMeter.draw();
+    } else {
+      this.distanceMeter.drawHighScore();
+    }
+
+    if (this.crashed) {
+      this.gameOverPanel.draw();
+    }
+  }
+
+  sprite(sx, sy, sw, sh, dx, dy, dw, dh) {
+    this.ctx.drawImage(
+        this.spriteSheets[this.scale],
+        sx, sy, sw, sh,
+        dx, dy, dw, dh);
+  }
+
+  jump() {
+    if (!this.started || this.crashed) return;
+    if (!this.tRex.jumping && !this.tRex.ducking) {
+      this.tRex.startJump(this.currentSpeed);
+    }
+  }
+
+  isDuckHeld() {
+    return this.keyDuck || this.pointerDuck;
+  }
+
+  startRun() {
+    this.clearInputState();
+    this.started = true;
+    this.playing = true;
+    this.crashed = false;
+    this.distanceRan = 0;
+    this.runningTime = 0;
+    this.accumulator = 0;
+    this.currentSpeed = this.speedForWidth(CONFIG.speed);
+    this.crashTime = 0;
+    this.invertTimer = 0;
+    this.setNight(false);
+
+    this.tRex.reset();
+    this.horizon.reset();
+    this.distanceMeter.reset();
+    this.gameOverPanel.reset();
+
+    this.lastFrameTime = performance.now();
+    this.render();
+    announce('Game started. Press Space or Up to jump, Down to duck.');
+  }
+
+  gameOver() {
+    if (this.crashed) return;
+    this.playing = false;
+    this.crashed = true;
+    this.crashTime = performance.now();
+    this.clearInputState();
+    this.tRex.crash();
+    this.distanceMeter.achievement = false;
+    this.distanceMeter.update(0, Math.ceil(this.distanceRan));
+    this.distanceMeter.setHighScore(this.highScore);
+    this.gameOverPanel.start();
+
+    const score = this.getScore();
+    if (score > this.highScore) {
+      this.highScore = score;
+      writeHighScore(score);
+      this.distanceMeter.setHighScore(score);
+    }
+
+    announce(
+        'Game over. Score ' + score + '. High score ' + this.highScore +
+        '. Press Enter to restart.');
+  }
+
+  getScore() {
+    return this.distanceMeter ?
+      this.distanceMeter.getActualDistance(Math.ceil(this.distanceRan)) : 0;
+  }
+
+  checkForCollision(obstacle) {
+    const tRexBox = {
+      x: this.tRex.xPos + 1,
+      y: this.tRex.yPos + 1,
+      w: TREX.width - 2,
+      h: TREX.height - 2
+    };
+    const obstacleBox = {
+      x: obstacle.xPos + 1,
+      y: obstacle.yPos + 1,
+      w: obstacle.typeConfig.width * obstacle.size - 2,
+      h: obstacle.typeConfig.height - 2
+    };
+
+    if (!boxCompare(tRexBox, obstacleBox)) {
+      return false;
+    }
+
+    const tRexBoxes = this.tRex.getCollisionBoxes();
+    const obstacleBoxes = obstacle.collisionBoxes;
+    for (const tBox of tRexBoxes) {
+      const adjustedT = adjustedBox(tBox, tRexBox);
+      for (const oBox of obstacleBoxes) {
+        const adjustedO = adjustedBox(oBox, obstacleBox);
+        if (boxCompare(adjustedT, adjustedO)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  setNight(active) {
+    if (active) {
+      if (this.night) return;
+      this.night = true;
+      this.horizon.nightMode.start();
+      document.documentElement.classList.add('inverted');
+    } else {
+      if (!this.night && this.invertTimer === 0) {
+        document.documentElement.classList.remove('inverted');
+        return;
+      }
+      this.night = false;
+      this.horizon.nightMode.stop();
+      document.documentElement.classList.remove('inverted');
+    }
+  }
+
+  updateNight(deltaTime) {
+    if (this.invertTimer > 0) {
+      this.invertTimer += deltaTime;
+      if (this.invertTimer > CONFIG.invertFadeDuration) {
+        this.invertTimer = 0;
+        this.setNight(false);
+      }
+      return;
+    }
+
+    const actualDistance = this.getScore();
+    if (actualDistance > 0 &&
+        actualDistance % CONFIG.invertDistance === 0) {
+      this.invertTimer += deltaTime;
+      this.setNight(true);
+    }
+  }
+
+  clearInputState() {
+    if (this.holdTimer) {
+      window.clearTimeout(this.holdTimer);
+      this.holdTimer = 0;
+    }
+    this.keyDuck = false;
+    this.pointerDuck = false;
+    this.pointerActive = false;
+    this.pointerJumpedOnDown = false;
+    this.mouseDown = false;
+  }
+
+  onKeyDown(event) {
+    const code = event.keyCode;
+    const target = event.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)) {
+      return;
+    }
+
+    if (code === 32 || code === 38) {
+      event.preventDefault();
+      if (this.crashed) {
+        if (performance.now() - this.crashTime >= CONFIG.gameoverClearTime) {
+          this.startRun();
+        }
+      } else {
+        if (!this.started) this.startRun();
+        this.jump();
+      }
+      return;
+    }
+
+    if (code === 40) {
+      event.preventDefault();
+      this.keyDuck = true;
+      if (this.started && !this.crashed) {
+        if (this.tRex.jumping) {
+          this.tRex.setSpeedDrop();
+        } else {
+          this.tRex.setDuck(true);
+        }
+      }
+      return;
+    }
+
+    if (code === 13 && this.crashed) {
+      event.preventDefault();
+      this.startRun();
+    }
+  }
+
+  onKeyUp(event) {
+    const code = event.keyCode;
+    if (code === 32 || code === 38) {
+      if (this.started && !this.crashed) {
+        this.tRex.endJump();
+      }
+      return;
+    }
+
+    if (code === 40) {
+      this.keyDuck = false;
+      this.tRex.speedDrop = false;
+      if (!this.pointerDuck) {
+        this.tRex.setDuck(false);
+      }
+    }
+  }
+
+  onPointerDown(event) {
+    if (event.pointerType === 'mouse') {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      this.runner.focus({preventScroll: true});
+      if (this.crashed) {
+        if (performance.now() - this.crashTime >= CONFIG.restartLockout) {
+          this.startRun();
+        }
+        return;
+      }
+      if (!this.started) this.startRun();
+      this.mouseDown = true;
+      this.jump();
+      return;
+    }
+
+    event.preventDefault();
+    this.runner.focus({preventScroll: true});
+
+    if (this.crashed) {
+      if (performance.now() - this.crashTime >= CONFIG.restartLockout) {
+        this.startRun();
+      }
+      return;
+    }
+
+    if (!this.started) {
+      this.startRun();
+      this.pointerActive = true;
+      this.pointerJumpedOnDown = true;
+      this.jump();
+      this.beginTouchHold();
+      return;
+    }
+
+    this.pointerActive = true;
+    this.pointerJumpedOnDown = false;
+    this.pointerDuck = false;
+    this.beginTouchHold();
+  }
+
+  beginTouchHold() {
+    if (this.holdTimer) window.clearTimeout(this.holdTimer);
+    this.holdTimer = window.setTimeout(() => {
+      this.holdTimer = 0;
+      if (!this.pointerActive || this.crashed) return;
+      this.pointerDuck = true;
+      if (this.tRex.jumping) {
+        this.tRex.setSpeedDrop();
+      } else {
+        this.tRex.setDuck(true);
+      }
+    }, 120);
+  }
+
+  onPointerUp(event) {
+    if (event.pointerType === 'mouse') {
+      this.mouseDown = false;
+      if (this.started && !this.crashed) {
+        this.tRex.endJump();
+      }
+      return;
+    }
+
+    if (!this.pointerActive) return;
+
+    if (this.holdTimer) {
+      window.clearTimeout(this.holdTimer);
+      this.holdTimer = 0;
+    }
+
+    const wasDuck = this.pointerDuck;
+    const jumpedOnDown = this.pointerJumpedOnDown;
+    this.pointerActive = false;
+    this.pointerDuck = false;
+    this.pointerJumpedOnDown = false;
+
+    if (!this.started || this.crashed) return;
+
+    if (wasDuck) {
+      this.tRex.speedDrop = false;
+      this.tRex.setDuck(false);
+    } else if (!jumpedOnDown) {
+      this.jump();
+    }
+  }
+
+  onPointerCancel() {
+    if (this.holdTimer) {
+      window.clearTimeout(this.holdTimer);
+      this.holdTimer = 0;
+    }
+    this.pointerActive = false;
+    this.pointerDuck = false;
+    this.pointerJumpedOnDown = false;
+    if (this.started && !this.crashed) {
+      this.tRex.speedDrop = false;
+      if (this.tRex.jumping) {
+        this.tRex.endJump();
+      } else {
+        this.tRex.setDuck(false);
+      }
+    }
+  }
+
+  onVisibilityChange() {
+    if (document.hidden) {
+      this.stopLoop();
+      this.clearInputState();
+    } else {
+      if (this.started && !this.crashed) {
+        this.tRex.reset();
+      }
+      this.lastFrameTime = performance.now();
+      this.accumulator = 0;
+      this.startLoop();
+    }
+  }
+
+  debugSpawn(typeName, xPos) {
+    const type = OBSTACLE_TYPES.find((entry) => entry.type === typeName);
+    if (!type) return null;
+    const obstacle = new Obstacle(this, type, this.currentSpeed);
+    obstacle.xPos = xPos === undefined ? this.width - 80 : xPos;
+    this.horizon.obstacles.push(obstacle);
+    return obstacle;
+  }
+
+  debugCrash() {
+    if (!this.started || this.crashed) return;
+    this.gameOver();
+  }
+
+  debugSetScore(score) {
+    this.distanceRan = Math.max(0, score) / SCORE_COEFFICIENT;
+    this.distanceMeter.update(0, Math.ceil(this.distanceRan));
+    this.render();
+  }
+
+  debugTick(ms) {
+    let remaining = ms;
+    let guard = 0;
+    while (remaining >= MS_PER_FRAME && guard < 6000) {
+      this.step(MS_PER_FRAME);
+      remaining -= MS_PER_FRAME;
+      guard++;
+    }
+    this.render();
+  }
+}
+
+/* ==========================================================================
+   Boot and a small hidden debug API used for verification.
+   ========================================================================== */
+
+'use strict';
+
+(async function boot() {
+  const hint = document.getElementById('game-instructions');
+  try {
+    const spriteSheets = await loadSpriteSheets();
+    const game = new Game(spriteSheets);
+    game.init();
+
+    window.__dino = {
+      game,
+      get state() {
+        if (game.crashed) return 'crashed';
+        if (game.started) return 'running';
+        return 'idle';
+      },
+      get score() {
+        return game.getScore();
+      },
+      get highScore() {
+        return game.highScore;
+      },
+      get speed() {
+        return game.currentSpeed;
+      },
+      get width() {
+        return game.width;
+      },
+      get scoreUnits() {
+        return game.distanceMeter.maxScoreUnits;
+      },
+      get night() {
+        return game.night;
+      },
+      get obstacles() {
+        return game.horizon.obstacles.map((obstacle) => ({
+          type: obstacle.typeConfig.type,
+          x: Math.round(obstacle.xPos),
+          y: obstacle.yPos,
+          width: obstacle.width
+        }));
+      },
+      jump: () => game.jump(),
+      duck: (active = true) => {
+        if (active) {
+          game.keyDuck = true;
+          if (game.tRex.jumping) {
+            game.tRex.setSpeedDrop();
+          } else if (game.started && !game.crashed) {
+            game.tRex.setDuck(true);
+          }
+        } else {
+          game.keyDuck = false;
+          game.tRex.speedDrop = false;
+          game.tRex.setDuck(false);
+        }
+      },
+      start: () => game.startRun(),
+      restart: () => game.startRun(),
+      crash: () => game.debugCrash(),
+      spawn: (type, x) => {
+        const obstacle = game.debugSpawn(type, x);
+        game.render();
+        return obstacle ? {
+          type: obstacle.typeConfig.type,
+          x: Math.round(obstacle.xPos),
+          y: obstacle.yPos
+        } : null;
+      },
+      setScore: (score) => game.debugSetScore(score),
+      forceNight: (active = true) => {
+        game.setNight(active);
+        game.invertTimer = active ? MS_PER_FRAME : 0;
+        game.render();
+      },
+      tick: (ms = 1000) => game.debugTick(ms),
+      render: () => game.render()
+    };
+
+    document.documentElement.classList.add('dino-ready');
+  } catch (error) {
+    console.error(error);
+    if (hint) {
+      hint.textContent = 'The game could not start in this browser.';
+    }
+  }
+})();
+
+</script>
+</body>
+</html>
